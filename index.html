@@ -47,26 +47,25 @@ label input{width:17px;height:17px;accent-color:#E2384F}
 </form>
 <script>
 (() => {
-  const CFG = {"salt":"sSmIVOyCBlSlNf1UItl2jw==","iv":"eqJ8r0WG9Td2sKpT","iter":600000,"parts":10,"build":"2026-12-22T15:01:40.538Z"};
+  const CFG = {"salt":"8D6nOLaOBFaoPbWzxX892Q==","iv":"9O4zQ1ALMYxreIKG","iter":600000,"parts":7,"iv2":"TDur7+onsA/+UMhV","parts2":7,"build":"2026-12-22T16:07:20.073Z"};
   const KEYNAME = 'bha-deck-key';
   const $ = id => document.getElementById(id);
   const u8 = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
   const toB64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
   const MIME = { js: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', otf: 'font/otf', ttf: 'font/ttf', woff: 'font/woff', woff2: 'font/woff2', json: 'application/json', mp4: 'video/mp4', webm: 'video/webm' };
+  const fetchParts = (name, n) => Promise.all([...Array(n)].map((_, k) => fetch(`${name}.${k}.bin?v=${encodeURIComponent(CFG.build)}`).then(r => { if (!r.ok) throw new Error('missing'); return r.arrayBuffer(); }))).then(b => new Blob(b).arrayBuffer());
   let bin = null;
-  const getBin = () => bin || (bin = Promise.all([...Array(CFG.parts || 1)].map((_, k) => fetch(`deck.${k}.bin`, { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('missing'); return r.arrayBuffer(); })))
-    .then(bufs => { const out = new Uint8Array(bufs.reduce((n, b) => n + b.byteLength, 0)); let o = 0; for (const b of bufs) { out.set(new Uint8Array(b), o); o += b.byteLength; } return out.buffer; }));
+  const getBin = () => bin || (bin = fetchParts('deck', CFG.parts).catch(e => { bin = null; throw e; }));
+  const unpack = async (key, iv, data) => {
+    let plain; try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u8(iv) }, key, data); } catch (e) { throw new Error('bad'); }
+    return JSON.parse(await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).text()).files;
+  };
 
   async function keyFrom(pw) {
     const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
     return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: u8(CFG.salt), iterations: CFG.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
   }
-  async function open(key) {
-    const data = await getBin();
-    let plain; try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u8(CFG.iv) }, key, data); } catch (e) { throw new Error('bad'); }
-    const text = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-    return JSON.parse(text).files;
-  }
+  const open = async key => unpack(key, CFG.iv, await getBin());
   async function boot(files) {
     const bytes = p => u8(files[p]);
     const ext = p => p.split('.').pop().toLowerCase();
@@ -100,6 +99,8 @@ label input{width:17px;height:17px;accent-color:#E2384F}
     const files = await open(key);
     const raw = toB64(await crypto.subtle.exportKey('raw', key));
     try { sessionStorage.setItem(KEYNAME, raw); if (remember) localStorage.setItem(KEYNAME, raw); } catch (e) {}
+    // recorded animations: only fetched when the deck finds no working GPU
+    globalThis.__illLoad = async () => { const f = await unpack(key, CFG.iv2, await fetchParts('anim', CFG.parts2)); for (const p in f) globalThis.__assets[p] = URL.createObjectURL(new Blob([u8(f[p])], { type: MIME[p.split('.').pop()] })); };
     await boot(files);
   }
   // a key saved earlier (this tab, or "remember me") opens the deck straight away
