@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>מצגת מוגנת</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{background:radial-gradient(1200px 800px at 70% 30%,#5C0F22 0%,#1A0A12 45%,#08060C 100%);color:#fff;font-family:"Segoe UI",Arial,Helvetica,sans-serif;display:grid;place-items:center;-webkit-font-smoothing:antialiased}
+#gate{width:min(440px,90vw);padding:44px 40px 36px;border-radius:28px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 40px 120px rgba(0,0,0,.55);text-align:center}
+.dots{display:grid;grid-template-columns:repeat(6,10px);gap:7px;justify-content:center;margin:0 auto 26px;transform:perspective(200px) rotateY(-22deg)}
+.dots i{width:10px;height:10px;border-radius:50%;background:#E2384F;box-shadow:0 0 12px rgba(255,77,102,.8);animation:p 2.4s ease-in-out infinite}
+@keyframes p{0%,100%{opacity:.35;transform:scale(.8)}50%{opacity:1;transform:scale(1)}}
+h1{font-size:26px;font-weight:700;margin-bottom:8px}
+p{font-size:16px;opacity:.7;margin-bottom:26px}
+input[type=password]{width:100%;font:inherit;font-size:20px;padding:14px 18px;border-radius:14px;border:1.5px solid rgba(255,255,255,.25);background:rgba(0,0,0,.35);color:#fff;text-align:center;letter-spacing:.12em;outline:none}
+input[type=password]:focus{border-color:#FF5A70;box-shadow:0 0 0 4px rgba(255,90,112,.25)}
+button{width:100%;margin-top:14px;font:inherit;font-size:19px;font-weight:700;padding:14px;border-radius:14px;border:0;background:#E2384F;color:#fff;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+label{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:16px;font-size:15px;opacity:.75;cursor:pointer}
+label input{width:17px;height:17px;accent-color:#E2384F}
+#msg{min-height:22px;margin-top:14px;font-size:15px;color:#FFB3C1}
+@media (prefers-reduced-motion:reduce){.dots i{animation:none}}
+</style>
+<script type="importmap">
+{"imports":{
+ "three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
+ "three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
+ "three/tsl":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
+ "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+ "gsap":"https://cdn.jsdelivr.net/npm/gsap@3.13.0/index.js"
+}}
+</script>
+</head>
+<body>
+<form id="gate" autocomplete="off">
+  <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <h1>המצגת מוגנת בסיסמה</h1>
+  <p>הקלידו את הסיסמה כדי לפתוח את המצגת.</p>
+  <input id="pw" type="password" aria-label="סיסמה" placeholder="סיסמה" autofocus required>
+  <button id="go" type="submit">כניסה</button>
+  <label><input id="rem" type="checkbox"> לזכור אותי במכשיר הזה</label>
+  <div id="msg" role="status" aria-live="polite"></div>
+</form>
+<script>
+(() => {
+  const CFG = {"salt":"7GwDeZ5HvAr2bWKKjy3kzg==","iv":"8KB6STtH/9vrYNzo","iter":600000,"parts":7,"build":"2026-12-22T14:35:17.449Z"};
+  const KEYNAME = 'bha-deck-key';
+  const $ = id => document.getElementById(id);
+  const u8 = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  const toB64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  const MIME = { js: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', otf: 'font/otf', ttf: 'font/ttf', woff: 'font/woff', woff2: 'font/woff2', json: 'application/json', mp4: 'video/mp4', webm: 'video/webm' };
+  let bin = null;
+  const getBin = () => bin || (bin = Promise.all([...Array(CFG.parts || 1)].map((_, k) => fetch(`deck.${k}.bin`, { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('missing'); return r.arrayBuffer(); })))
+    .then(bufs => { const out = new Uint8Array(bufs.reduce((n, b) => n + b.byteLength, 0)); let o = 0; for (const b of bufs) { out.set(new Uint8Array(b), o); o += b.byteLength; } return out.buffer; }));
+
+  async function keyFrom(pw) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: u8(CFG.salt), iterations: CFG.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
+  }
+  async function open(key) {
+    const data = await getBin();
+    let plain; try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u8(CFG.iv) }, key, data); } catch (e) { throw new Error('bad'); }
+    const text = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    return JSON.parse(text).files;
+  }
+  async function boot(files) {
+    const bytes = p => u8(files[p]);
+    const ext = p => p.split('.').pop().toLowerCase();
+    const assets = {};
+    for (const p in files) if (!['js', 'html'].includes(ext(p))) assets[p] = URL.createObjectURL(new Blob([bytes(p)], { type: MIME[ext(p)] || 'application/octet-stream' }));
+    globalThis.__assets = assets;
+    // local ES modules: rewrite './x.js' imports to blob URLs, dependencies first
+    const mods = {};
+    const mod = p => {
+      if (mods[p]) return mods[p];
+      let src = new TextDecoder().decode(bytes(p));
+      src = src.replace(/(from\s*|import\s*\(\s*)(['"])\.\/([\w./-]+\.js)\2/g, (m, a, q, dep) => `${a}${q}${mod(dep)}${q}`);
+      return mods[p] = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+    };
+    // the page itself
+    let html = new TextDecoder().decode(bytes('index.html'));
+    for (const p of Object.keys(assets).sort((a, b) => b.length - a.length)) html = html.split(p).join(assets[p]);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const entry = doc.querySelector('script[type=module][src]')?.getAttribute('src') || 'app.js';
+    doc.querySelectorAll('script').forEach(s => s.remove());
+    doc.head.querySelectorAll('style, meta[name=viewport]').forEach(n => document.head.appendChild(document.importNode(n, true)));
+    document.title = doc.title || document.title;
+    for (const a of doc.body.attributes) document.body.setAttribute(a.name, a.value);
+    document.body.innerHTML = doc.body.innerHTML;
+    document.body.removeAttribute('style');
+    // body-level <style> blocks stay in place; start the app
+    await import(mod(entry.replace(/^\.\//, '')));
+  }
+
+  async function tryKey(key, remember) {
+    const files = await open(key);
+    const raw = toB64(await crypto.subtle.exportKey('raw', key));
+    try { sessionStorage.setItem(KEYNAME, raw); if (remember) localStorage.setItem(KEYNAME, raw); } catch (e) {}
+    await boot(files);
+  }
+  // a key saved earlier (this tab, or "remember me") opens the deck straight away
+  (async () => {
+    let raw = null; try { raw = sessionStorage.getItem(KEYNAME) || localStorage.getItem(KEYNAME); } catch (e) {}
+    if (!raw) return;
+    $('msg').textContent = 'פותח את המצגת…';
+    try { const key = await crypto.subtle.importKey('raw', u8(raw), 'AES-GCM', true, ['decrypt']); await tryKey(key, false); }
+    catch (e) { try { sessionStorage.removeItem(KEYNAME); localStorage.removeItem(KEYNAME); } catch (_) {} $('msg').textContent = ''; }
+  })();
+
+  $('gate').addEventListener('submit', async e => {
+    e.preventDefault();
+    const pw = $('pw').value; if (!pw) return;
+    $('go').disabled = true; $('msg').textContent = 'בודק…';
+    try {
+      const key = await keyFrom(pw);
+      $('msg').textContent = 'פותח את המצגת…';
+      await tryKey(key, $('rem').checked);
+    } catch (err) {
+      $('go').disabled = false;
+      const m = err && err.message; $('msg').textContent = m === 'missing' ? 'קובץ המצגת לא נמצא בשרת.' : m === 'bad' ? 'הסיסמה שגויה. נסו שוב.' : 'המצגת לא נטענה. נסו לרענן את הדף.'; if (m !== 'bad' && m !== 'missing') console.error(err);
+      $('pw').select();
+    }
+  });
+})();
+</script>
+</body>
+</html>
